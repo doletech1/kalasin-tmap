@@ -1,0 +1,391 @@
+import React, { useState, useRef, useEffect } from 'react';
+import { Camera, MapPin, Type, Download, Share2, Image as ImageIcon, RotateCcw, ClipboardCopy, Sparkles } from 'lucide-react';
+
+const App = () => {
+  // --- State Configuration ---
+  const [rawInput, setRawInput] = useState('');
+  const [headerText, setHeaderText] = useState('แนะนำแหล่งเรียนรู้ หนองขุ่น');
+  const [footerText, setFooterText] = useState('ศกร.ระดับตำบลกมลาไสย สกร.ระดับอำเภอกมลาไสย');
+  const [mapLink, setMapLink] = useState('https://www.google.com/maps/search/?api=1&query=16.33162770154978,103.56225292130108');
+  const [bgImage, setBgImage] = useState(null);
+  const [generatedImage, setGeneratedImage] = useState(null);
+  
+  const canvasRef = useRef(null);
+  const fileInputRef = useRef(null);
+
+  // --- Smart Parsing Logic ---
+  const handleSmartPaste = (e) => {
+    const text = e.target.value;
+    setRawInput(text);
+
+    // 1. Extract URL
+    const urlRegex = /(https?:\/\/[^\s]+)/g;
+    const foundUrl = text.match(urlRegex);
+    let remainingText = text;
+
+    if (foundUrl && foundUrl.length > 0) {
+      setMapLink(foundUrl[0]);
+      remainingText = remainingText.replace(foundUrl[0], '');
+    }
+
+    // 2. Process Lines
+    const lines = remainingText.split('\n')
+      .map(line => line.trim())
+      .filter(line => line.length > 0);
+
+    if (lines.length > 0) {
+      // Header: Clean punctuation like : , .
+      const cleanHeader = lines[0].replace(/[:,\.]/g, ' ').replace(/\s+/g, ' ').trim();
+      setHeaderText(cleanHeader);
+
+      if (lines.length > 1) {
+        // Footer processing
+        let footerRaw = lines[1];
+        if (lines.length > 2) {
+             const extra = lines.slice(2).join(' ');
+             footerRaw += ' ' + extra;
+        }
+        let footerClean = footerRaw.replace(/^[^\u0E00-\u0E7Fa-zA-Z0-9]+/, '').trim();
+        setFooterText(footerClean);
+      }
+    }
+  };
+
+  const handleImageUpload = (e) => {
+    const file = e.target.files[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        const img = new Image();
+        img.onload = () => {
+          setBgImage(img);
+        };
+        img.src = event.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const generateCanvas = async () => {
+    if (!canvasRef.current) return;
+
+    const canvas = canvasRef.current;
+    const ctx = canvas.getContext('2d');
+    const size = 1080;
+    canvas.width = size;
+    canvas.height = size;
+
+    // 1. Draw Background
+    if (bgImage) {
+      const scale = Math.max(canvas.width / bgImage.width, canvas.height / bgImage.height);
+      const x = (canvas.width / 2) - (bgImage.width / 2) * scale;
+      const y = (canvas.height / 2) - (bgImage.height / 2) * scale;
+      ctx.drawImage(bgImage, x, y, bgImage.width * scale, bgImage.height * scale);
+    } else {
+      ctx.fillStyle = '#f3e8ff'; // Light purple bg
+      ctx.fillRect(0, 0, size, size);
+      ctx.fillStyle = '#d8b4fe';
+      ctx.font = '200px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('📷', size/2, size/2 - 50);
+      ctx.font = '40px "Prompt", sans-serif';
+      ctx.fillStyle = '#7e22ce';
+      ctx.fillText('แตะมุมขวาล่างเพื่อเพิ่มรูป', size/2, size/2 + 80);
+    }
+
+    // 2. Gradients & Overlays (Purple Theme)
+    // Top Gradient: Purple Tint
+    const topGradient = ctx.createLinearGradient(0, 0, 0, 500);
+    topGradient.addColorStop(0, 'rgba(88, 28, 135, 0.9)'); // Dark Purple
+    topGradient.addColorStop(1, 'rgba(88, 28, 135, 0)');
+    ctx.fillStyle = topGradient;
+    ctx.fillRect(0, 0, size, 500);
+
+    // Bottom Area Background (White)
+    const bottomHeight = 360; // Increased space slightly
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, size - bottomHeight, size, bottomHeight);
+    
+    // Accent Line (Yellow/Gold for Kalasin Style)
+    ctx.fillStyle = '#fbbf24'; // Amber-400
+    ctx.fillRect(0, size - bottomHeight, size, 15);
+
+    // 3. Draw Header Text
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.font = 'bold 70px "Prompt", sans-serif';
+    
+    // Purple Shadow & Stroke
+    ctx.shadowColor = "rgba(0,0,0,0.6)";
+    ctx.shadowBlur = 15;
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = '#4c1d95'; // Dark Violet Stroke
+    ctx.fillStyle = 'white';
+    
+    const maxHeaderWidth = size - 100;
+    const lineHeight = 85;
+    const startY = 60;
+    wrapTextWithStroke(ctx, headerText, size / 2, startY, maxHeaderWidth, lineHeight);
+
+    // 4. Draw Organization Text (Left Side)
+    ctx.shadowBlur = 0;
+    ctx.shadowColor = 'transparent';
+    ctx.fillStyle = '#581c87'; // Purple-900 Text
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    
+    const footerContentY = size - bottomHeight + 50;
+    const maxOrgWidth = size - 360; // Leave room for QR
+
+    // Org Name
+    ctx.font = 'bold 44px "Prompt", sans-serif'; // Slightly smaller to fit
+    wrapText(ctx, footerText, 50, footerContentY, maxOrgWidth, 55);
+
+    // CTA Label (Purple-600)
+    ctx.fillStyle = '#9333ea'; 
+    ctx.font = '32px "Prompt", sans-serif';
+    // Move up slightly to ensure no overlap
+    ctx.fillText('สแกนพิกัดแผนที่ 📍', 50, footerContentY + 130);
+
+    // 5. Draw NEW Fixed Footer (Bottom Center - Adjusted)
+    // Move lower and make smaller
+    const fixedFooterHeight = 90;
+    const fixedFooterY = size - (fixedFooterHeight / 2); // Vertical center of footer bar
+    
+    // Background for fixed footer
+    ctx.fillStyle = '#faf5ff'; // Very light purple
+    ctx.fillRect(0, size - fixedFooterHeight, size, fixedFooterHeight);
+    ctx.fillStyle = '#e9d5ff'; // Separator
+    ctx.fillRect(0, size - fixedFooterHeight, size, 2);
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    
+    // Line 1: Kalasin Learning T-Map (Small)
+    ctx.fillStyle = '#6b21a8'; // Purple-800
+    ctx.font = 'bold 28px "Prompt", sans-serif';
+    ctx.fillText('Kalasin Learning T-Map', size / 2, size - 60);
+    
+    // Line 2: Office Name (Small)
+    ctx.fillStyle = '#7e22ce'; // Purple-700
+    ctx.font = '24px "Prompt", sans-serif';
+    ctx.fillText('สำนักงาน สกร.ประจำจังหวัดกาฬสินธุ์', size / 2, size - 25);
+
+    // 6. Generate QR Code
+    if (mapLink) {
+      // Use Purple Dark for QR color
+      const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(mapLink)}&color=4c1d95&bgcolor=ffffff`;
+      
+      const qrImg = new Image();
+      qrImg.crossOrigin = "Anonymous";
+      
+      qrImg.onload = () => {
+        const qrSize = 210;
+        const qrX = size - qrSize - 40;
+        const qrY = size - bottomHeight + 40; 
+        
+        ctx.drawImage(qrImg, qrX, qrY, qrSize, qrSize);
+        
+        // Gold Border for QR
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 4;
+        ctx.strokeRect(qrX, qrY, qrSize, qrSize);
+
+        try { setGeneratedImage(canvas.toDataURL('image/jpeg', 0.9)); } catch (e) {}
+      };
+      qrImg.onerror = () => { setGeneratedImage(canvas.toDataURL('image/jpeg', 0.9)); };
+      qrImg.src = qrUrl;
+    } else {
+      setGeneratedImage(canvas.toDataURL('image/jpeg', 0.9));
+    }
+  };
+
+  const wrapTextWithStroke = (ctx, text, x, y, maxWidth, lineHeight) => {
+    const words = text.split(' ');
+    let line = '';
+    let currentY = y;
+
+    for (let n = 0; n < words.length; n++) {
+      const testLine = line + words[n] + ' ';
+      const metrics = ctx.measureText(testLine);
+      const testWidth = metrics.width;
+      
+      if (testWidth > maxWidth && n > 0) {
+        ctx.strokeText(line, x, currentY);
+        ctx.fillText(line, x, currentY);
+        line = words[n] + ' ';
+        currentY += lineHeight;
+      } else {
+        line = testLine;
+      }
+    }
+    ctx.strokeText(line, x, currentY);
+    ctx.fillText(line, x, currentY);
+  };
+
+  const wrapText = (ctx, text, x, y, maxWidth, lineHeight) => {
+    const words = text.split(' ');
+    let line = '';
+    let currentY = y;
+
+    for (let n = 0; n < words.length; n++) {
+      const testLine = line + words[n] + ' ';
+      const metrics = ctx.measureText(testLine);
+      const testWidth = metrics.width;
+      
+      if (testWidth > maxWidth && n > 0) {
+        ctx.fillText(line, x, currentY);
+        line = words[n] + ' ';
+        currentY += lineHeight;
+      } else {
+        line = testLine;
+      }
+    }
+    ctx.fillText(line, x, currentY);
+  };
+
+  useEffect(() => {
+    const timer = setTimeout(() => generateCanvas(), 500);
+    return () => clearTimeout(timer);
+  }, [headerText, footerText, mapLink, bgImage]);
+
+  const handleDownload = () => {
+    if (generatedImage) {
+      const link = document.createElement('a');
+      link.download = `kalasin-style-${Date.now()}.jpg`;
+      link.href = generatedImage;
+      link.click();
+    }
+  };
+
+  const handleShare = async () => {
+    if (generatedImage && navigator.share) {
+      try {
+        const blob = await (await fetch(generatedImage)).blob();
+        const file = new File([blob], 'promo.jpg', { type: 'image/jpeg' });
+        await navigator.share({
+          title: headerText,
+          text: `${headerText}\n${mapLink}`,
+          files: [file],
+        });
+      } catch (error) { console.log('Sharing failed', error); }
+    } else {
+      alert('กรุณากดบันทึกภาพแทนการแชร์');
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-purple-50 font-sans text-slate-900 pb-24">
+      <canvas ref={canvasRef} style={{ display: 'none' }} />
+
+      {/* Navbar: Purple & Gold Theme */}
+      <nav className="bg-gradient-to-r from-purple-800 to-purple-600 text-white p-4 shadow-lg sticky top-0 z-20 border-b-4 border-yellow-400">
+        <div className="max-w-md mx-auto flex justify-between items-center">
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-6 h-6 text-yellow-300 animate-pulse" />
+            <h1 className="font-bold text-lg tracking-wide">Kalasin Style</h1>
+          </div>
+          <span className="text-[10px] bg-white/20 px-2 py-1 rounded border border-white/30">V3.5 Theme</span>
+        </div>
+      </nav>
+
+      <main className="max-w-md mx-auto p-4 space-y-6">
+        
+        {/* Preview Section */}
+        <div className="bg-white rounded-2xl shadow-xl shadow-purple-200 border-4 border-white overflow-hidden relative group">
+          <div className="aspect-square w-full bg-purple-100 flex items-center justify-center relative">
+            {generatedImage ? (
+              <img src={generatedImage} alt="Preview" className="w-full h-full object-contain" />
+            ) : (
+              <div className="text-center text-purple-300 p-6 animate-pulse">
+                <ImageIcon className="w-16 h-16 mx-auto mb-2 opacity-50" />
+                <p>กำลังประมวลผล...</p>
+              </div>
+            )}
+            
+            {/* Camera Button: Bottom Right of Image */}
+            <button 
+              onClick={() => fileInputRef.current.click()}
+              className="absolute bottom-4 right-4 bg-yellow-400 text-purple-900 p-4 rounded-full shadow-lg hover:bg-yellow-300 transition-all active:scale-90 z-10 border-4 border-white"
+            >
+              <Camera className="w-8 h-8" />
+            </button>
+            <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={handleImageUpload} />
+          </div>
+        </div>
+
+        {/* Smart Input Section */}
+        <div className="bg-white rounded-xl p-5 border border-purple-100 shadow-md relative">
+          <div className="flex items-center gap-2 mb-3 text-purple-800 font-bold">
+            <ClipboardCopy className="w-5 h-5 text-yellow-500" />
+            <h3>วางข้อมูล (Smart Paste)</h3>
+          </div>
+          <textarea
+            value={rawInput}
+            onChange={handleSmartPaste}
+            className="w-full h-32 p-3 text-sm border-2 border-purple-100 rounded-xl focus:ring-2 focus:ring-yellow-400 focus:border-transparent outline-none resize-none bg-purple-50/50"
+            placeholder={`วางข้อความที่นี่...`}
+          />
+        </div>
+
+        {/* Manual Edits */}
+        <div className="space-y-3 pt-2">
+          <p className="text-xs font-semibold text-purple-400 uppercase tracking-wider">แก้ไขข้อความเอง</p>
+          
+          <input 
+            type="text" 
+            value={headerText}
+            onChange={(e) => setHeaderText(e.target.value)}
+            className="w-full p-3 bg-white border border-purple-200 rounded-lg text-sm focus:border-purple-500 outline-none"
+            placeholder="หัวข้อ"
+          />
+          
+          <input 
+            type="text" 
+            value={footerText}
+            onChange={(e) => setFooterText(e.target.value)}
+            className="w-full p-3 bg-white border border-purple-200 rounded-lg text-sm focus:border-purple-500 outline-none"
+            placeholder="ชื่อหน่วยงาน"
+          />
+          
+          <div className="flex gap-2">
+            <input 
+              type="text" 
+              value={mapLink}
+              onChange={(e) => setMapLink(e.target.value)}
+              className="flex-1 p-3 bg-white border border-purple-200 rounded-lg text-xs font-mono focus:border-purple-500 outline-none truncate"
+              placeholder="Link Map"
+            />
+             <button onClick={() => setMapLink('')} className="p-3 bg-purple-100 rounded-lg hover:bg-purple-200 text-purple-600">
+               <RotateCcw className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Bottom Actions */}
+        <div className="grid grid-cols-2 gap-3 pb-4">
+          <button 
+            onClick={handleDownload}
+            disabled={!generatedImage}
+            className="flex items-center justify-center gap-2 bg-purple-900 text-white py-4 rounded-xl font-bold shadow-lg shadow-purple-200 active:scale-95 transition-transform"
+          >
+            <Download className="w-5 h-5" />
+            บันทึกภาพ
+          </button>
+          
+          <button 
+            onClick={handleShare}
+            disabled={!generatedImage}
+            className="flex items-center justify-center gap-2 bg-gradient-to-r from-yellow-400 to-orange-400 text-purple-900 py-4 rounded-xl font-bold shadow-lg shadow-orange-200 active:scale-95 transition-transform"
+          >
+            <Share2 className="w-5 h-5" />
+            แชร์
+          </button>
+        </div>
+      </main>
+    </div>
+  );
+};
+
+export default App;
